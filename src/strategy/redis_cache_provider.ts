@@ -103,8 +103,8 @@ export const getExtendedRedisCacheProvider = (
     },
     get(AuthnRequestID: string): TaskEither<Error, SAMLRequestCacheItem> {
       return taskify(
-        (key: string, callback: (e: Error | null, value?: string) => void) => {
-          redisClient.get(key, callback);
+        (key: string, callback: (err: Error | null, value?: string) => void) => {
+          redisClient.get(key, (err, value) => callback(err, value ?? undefined));
         }
       )(`${keyPrefix}${AuthnRequestID}`)
         .mapLeft(

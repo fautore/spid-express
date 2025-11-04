@@ -1,26 +1,17 @@
-FROM circleci/node:10.14.2 as builder
+FROM node:20 as builder
 
 WORKDIR /home/circleci
 
 COPY src src
-COPY package.json package.json
+COPY package*.json . 
 COPY tsconfig.json tsconfig.json
-COPY yarn.lock yarn.lock
 
 RUN mkdir certs \
-  && openssl req -nodes \
-                 -new \
-                 -x509 \
-                 -sha256 \
-                 -days 365 \
-                 -newkey rsa:2048 \
-                 -subj "/C=IT/ST=State/L=City/O=Acme Inc. /OU=IT Department/CN=spid-express.selfsigned.example" \
-                 -keyout certs/key.pem \
-                 -out certs/cert.pem \
-  && yarn install \
-  && yarn build
+  && npm run certs \ 
+  && npm ci \
+  && npm run build
 
-FROM node:10.14.2-alpine
+FROM node:20-alpine
 LABEL maintainer="https://developers.italia.it"
 
 WORKDIR /usr/src/app
@@ -80,4 +71,4 @@ ENV SERVICE_PROVIDER_TYPE="public"
 #ENV CONTACT_PERSON_BILLING_EMAIL_ADDRESS="email@fatturazione.it"
 #ENV CONTACT_PERSON_BILLING_TELEPHONE_NUMBER="telefono_fatture"
 
-CMD ["yarn", "dev"]
+CMD ["npm", "run", "dev"]

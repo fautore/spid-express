@@ -6,6 +6,7 @@
  * and a scheduled process to refresh IDP metadata from providers.
  */
 import * as express from "express";
+import { Request, Response, NextFunction } from "express";
 import { constVoid } from "fp-ts/lib/function";
 import { fromNullable } from "fp-ts/lib/Option";
 import { Task, task } from "fp-ts/lib/Task";
@@ -100,44 +101,43 @@ const withSpidAuthMiddleware = (
   acs: AssertionConsumerServiceT,
   clientLoginRedirectionUrl: string,
   clientErrorRedirectionUrl: string
-): ((
-  req: express.Request,
-  res: express.Response,
-  next: express.NextFunction
-) => void) => {
-  return (
-    req: express.Request,
-    res: express.Response,
-    next: express.NextFunction
-  ) => {
-    passport.authenticate("spid", async (err, user) => {
-      const maybeDoc = getXmlFromSamlResponse(req.body);
-      const issuer = maybeDoc.chain(getSamlIssuer).getOrElse("UNKNOWN");
-      if (err) {
-        const redirectionUrl =
-          clientErrorRedirectionUrl +
-          maybeDoc
-            .chain(getErrorCodeFromResponse)
-            .map(errorCode => `?errorCode=${errorCode}`)
-            .getOrElse(`?errorMessage=${err}`);
-        logger.error(
-          "Spid Authentication|Authentication Error|ERROR=%s|ISSUER=%s|REDIRECT_TO=%s",
-          err,
-          issuer,
-          redirectionUrl
-        );
-        return res.redirect(redirectionUrl);
+): ((req: Request, res: Response, next: NextFunction) => void) => {
+  return (req: Request, res: Response, next: NextFunction) => {
+    passport.authenticate(
+      "spid",
+      async (err: Error | null, user: Express.User | false | null) => {
+        const maybeDoc = getXmlFromSamlResponse(req.body);
+        const issuer = maybeDoc.chain(getSamlIssuer).getOrElse("UNKNOWN");
+
+        if (err) {
+          const redirectionUrl =
+            clientErrorRedirectionUrl +
+            maybeDoc
+              .chain(getErrorCodeFromResponse)
+              .map(errorCode => `?errorCode=${errorCode}`)
+              .getOrElse(`?errorMessage=${encodeURIComponent(String(err))}`);
+
+          logger.error(
+            "Spid Authentication|Authentication Error|ERROR=%s|ISSUER=%s|REDIRECT_TO=%s",
+            err,
+            issuer,
+            redirectionUrl
+          );
+          return res.redirect(redirectionUrl);
+        }
+
+        if (!user) {
+          logger.error(
+            "Spid Authentication|Authentication Error|ERROR=user_not_found|ISSUER=%s",
+            issuer
+          );
+          return res.redirect(clientLoginRedirectionUrl);
+        }
+
+        const response = await acs(user);
+        response.apply(res);
       }
-      if (!user) {
-        logger.error(
-          "Spid Authentication|Authentication Error|ERROR=user_not_found|ISSUER=%s",
-          issuer
-        );
-        return res.redirect(clientLoginRedirectionUrl);
-      }
-      const response = await acs(user);
-      response.apply(res);
-    })(req, res, next);
+    )(req, res, next);
   };
 };
 

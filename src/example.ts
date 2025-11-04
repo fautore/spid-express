@@ -3,6 +3,7 @@ import * as express from "express";
 import * as fs from "fs";
 import * as https from "https";
 import * as t from "io-ts";
+import { parse } from "url";
 import { ResponsePermanentRedirect } from "italia-ts-commons/lib/responses";
 import {
   EmailString,
@@ -120,24 +121,24 @@ const samlConfig: SamlConfig = {
 };
 
 const acs: AssertionConsumerServiceT = async _ => {
-  return ResponsePermanentRedirect({
-    href: `${process.env.ENDPOINT_SUCCESS}?acs`
-  });
+  return ResponsePermanentRedirect(
+    parse(`${process.env.ENDPOINT_SUCCESS}?acs`)
+  );
 };
 
 const logout: LogoutT = async () =>
-  ResponsePermanentRedirect({
-    href: `${process.env.ENDPOINT_SUCCESS}?logout`
-  });
+  ResponsePermanentRedirect(
+    parse(`${process.env.ENDPOINT_SUCCESS}?logout`)
+  );
 
 const app = express();
 
 const serverOptions =
   process.env.USE_HTTPS === "true"
     ? {
-        cert: fs.readFileSync(process.env.HTTPS_CRT),
-        key: fs.readFileSync(process.env.HTTPS_KEY)
-      }
+      cert: fs.readFileSync(process.env.HTTPS_CRT),
+      key: fs.readFileSync(process.env.HTTPS_KEY)
+    }
     : {};
 
 app.use(bodyParser.json());

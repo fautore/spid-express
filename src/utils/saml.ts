@@ -163,15 +163,18 @@ const getEntrypointCerts = (
   return fromNullable(req)
     .mapNullable(r => r.query)
     .mapNullable(q => q.entityID)
-    .chain(entityID =>
-      fromNullable(idps[entityID]).map(
+    .chain(entityID => {
+      if (typeof entityID !== "string") {
+        return none;
+      }
+      return fromNullable(idps[entityID]).map(
         (idp): IEntrypointCerts => ({
           cert: idp.cert.toArray(),
           entryPoint: idp.entryPoint,
           idpIssuer: idp.entityID
         })
       )
-    )
+    })
     .alt(
       // collect all IDP certificates in case no entityID is provided
       some({
@@ -218,20 +221,23 @@ const getAuthSalmOptions = (
   return fromNullable(req)
     .mapNullable(r => r.query)
     .mapNullable(q => q.authLevel)
-    .chain((authLevel: string) =>
-      lookup(authLevel, SPID_LEVELS)
-        .map(authnContext => ({
-          authnContext,
-          forceAuthn: authLevel !== "SpidL1"
-        }))
-        .orElse(() => {
-          logger.error(
-            "SPID cannot find a valid authnContext for given authLevel: %s",
-            authLevel
-          );
-          return none;
-        })
-    )
+    .chain(authLevel => {
+      if (typeof authLevel === "string") {
+        return lookup(authLevel, SPID_LEVELS)
+          .map(authnContext => ({
+            authnContext,
+            forceAuthn: authLevel !== "SpidL1"
+          }))
+          .orElse(() => {
+            logger.error(
+              "SPID cannot find a valid authnContext for given authLevel: %s",
+              authLevel
+            );
+            return none;
+          });
+      }
+      return none;
+    })
     .alt(
       fromNullable(decodedResponse)
         .chain(response => getAuthnContextValueFromResponse(response))
@@ -340,7 +346,7 @@ export const getSamlOptions: MultiSamlConfig["getSamlOptions"] = (
     };
     return done(null, options);
   } catch (e) {
-    return done(e);
+    return done(e instanceof Error ? e : new Error(String(e)));
   }
 };
 
@@ -353,12 +359,12 @@ const getSpidAttributesMetadata = (
 ) => {
   return serviceProviderConfig.requiredAttributes
     ? serviceProviderConfig.requiredAttributes.attributes.map(item => ({
-        $: {
-          FriendlyName: SPID_USER_ATTRIBUTES[item] || "",
-          Name: item,
-          NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic"
-        }
-      }))
+      $: {
+        FriendlyName: SPID_USER_ATTRIBUTES[item] || "",
+        Name: item,
+        NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic"
+      }
+    }))
     : [];
 };
 
@@ -367,23 +373,23 @@ const getSpidOrganizationMetadata = (
 ) => {
   return serviceProviderConfig.organization
     ? {
-        Organization: {
-          OrganizationName: {
-            $: { "xml:lang": "it" },
-            _: serviceProviderConfig.organization.name
-          },
-          // must appear after organization name
-          // tslint:disable-next-line: object-literal-sort-keys
-          OrganizationDisplayName: {
-            $: { "xml:lang": "it" },
-            _: serviceProviderConfig.organization.displayName
-          },
-          OrganizationURL: {
-            $: { "xml:lang": "it" },
-            _: serviceProviderConfig.organization.URL
-          }
+      Organization: {
+        OrganizationName: {
+          $: { "xml:lang": "it" },
+          _: serviceProviderConfig.organization.name
+        },
+        // must appear after organization name
+        // tslint:disable-next-line: object-literal-sort-keys
+        OrganizationDisplayName: {
+          $: { "xml:lang": "it" },
+          _: serviceProviderConfig.organization.displayName
+        },
+        OrganizationURL: {
+          $: { "xml:lang": "it" },
+          _: serviceProviderConfig.organization.URL
         }
       }
+    }
     : {};
 };
 
@@ -395,27 +401,27 @@ const getSpidContactPersonOther = (
   /* tslint:disable:object-literal-sort-keys */
   return serviceProviderConfig.contactPersonOther
     ? {
-        $: { contactType: "other" },
-        Extensions: {
-          VATNumber: {
-            $: { xmlns: SPID_SAML_EXTS_NS },
-            _: serviceProviderConfig.contactPersonOther.vatNumber
-          },
-          FiscalCode: {
-            $: { xmlns: SPID_SAML_EXTS_NS },
-            _: serviceProviderConfig.contactPersonOther.fiscalCode
-          },
-          Private: {
-            $: { xmlns: SPID_SAML_EXTS_NS }
-          }
+      $: { contactType: "other" },
+      Extensions: {
+        VATNumber: {
+          $: { xmlns: SPID_SAML_EXTS_NS },
+          _: serviceProviderConfig.contactPersonOther.vatNumber
         },
-        EmailAddress: {
-          _: serviceProviderConfig.contactPersonOther.emailAddress
+        FiscalCode: {
+          $: { xmlns: SPID_SAML_EXTS_NS },
+          _: serviceProviderConfig.contactPersonOther.fiscalCode
         },
-        TelephoneNumber: {
-          _: serviceProviderConfig.contactPersonOther.telephoneNumber
+        Private: {
+          $: { xmlns: SPID_SAML_EXTS_NS }
         }
+      },
+      EmailAddress: {
+        _: serviceProviderConfig.contactPersonOther.emailAddress
+      },
+      TelephoneNumber: {
+        _: serviceProviderConfig.contactPersonOther.telephoneNumber
       }
+    }
     : {};
   /* tslint:enable:object-literal-sort-keys */
 };
@@ -429,70 +435,70 @@ const getSpidContactPersonBilling = (
   /* tslint:disable:object-literal-sort-keys */
   return serviceProviderConfig.contactPersonBilling
     ? {
-        $: { contactType: "billing" },
-        Extensions: {
-          CessionarioCommittente: {
+      $: { contactType: "billing" },
+      Extensions: {
+        CessionarioCommittente: {
+          $: { xmlns: FATTURE_EXTS_NS },
+          DatiAnagrafici: {
             $: { xmlns: FATTURE_EXTS_NS },
-            DatiAnagrafici: {
+            IdFiscaleIVA: {
               $: { xmlns: FATTURE_EXTS_NS },
-              IdFiscaleIVA: {
+              IdPaese: {
                 $: { xmlns: FATTURE_EXTS_NS },
-                IdPaese: {
-                  $: { xmlns: FATTURE_EXTS_NS },
-                  _: serviceProviderConfig.contactPersonBilling.IVAIdPaese
-                },
-                IdCodice: {
-                  $: { xmlns: FATTURE_EXTS_NS },
-                  _: serviceProviderConfig.contactPersonBilling.IVAIdCodice
-                }
+                _: serviceProviderConfig.contactPersonBilling.IVAIdPaese
               },
-              Anagrafica: {
+              IdCodice: {
                 $: { xmlns: FATTURE_EXTS_NS },
-                Denominazione: {
-                  $: { xmlns: FATTURE_EXTS_NS },
-                  _: serviceProviderConfig.contactPersonBilling.IVADenominazione
-                }
+                _: serviceProviderConfig.contactPersonBilling.IVAIdCodice
               }
             },
-            Sede: {
+            Anagrafica: {
               $: { xmlns: FATTURE_EXTS_NS },
-              Indirizzo: {
+              Denominazione: {
                 $: { xmlns: FATTURE_EXTS_NS },
-                _: serviceProviderConfig.contactPersonBilling.sedeIndirizzo
-              },
-              NumeroCivico: {
-                $: { xmlns: FATTURE_EXTS_NS },
-                _: serviceProviderConfig.contactPersonBilling.sedeNumeroCivico
-              },
-              CAP: {
-                $: { xmlns: FATTURE_EXTS_NS },
-                _: serviceProviderConfig.contactPersonBilling.sedeCap
-              },
-              Comune: {
-                $: { xmlns: FATTURE_EXTS_NS },
-                _: serviceProviderConfig.contactPersonBilling.sedeComune
-              },
-              Provincia: {
-                $: { xmlns: FATTURE_EXTS_NS },
-                _: serviceProviderConfig.contactPersonBilling.sedeProvincia
-              },
-              Nazione: {
-                $: { xmlns: FATTURE_EXTS_NS },
-                _: serviceProviderConfig.contactPersonBilling.sedeNazione
+                _: serviceProviderConfig.contactPersonBilling.IVADenominazione
               }
             }
+          },
+          Sede: {
+            $: { xmlns: FATTURE_EXTS_NS },
+            Indirizzo: {
+              $: { xmlns: FATTURE_EXTS_NS },
+              _: serviceProviderConfig.contactPersonBilling.sedeIndirizzo
+            },
+            NumeroCivico: {
+              $: { xmlns: FATTURE_EXTS_NS },
+              _: serviceProviderConfig.contactPersonBilling.sedeNumeroCivico
+            },
+            CAP: {
+              $: { xmlns: FATTURE_EXTS_NS },
+              _: serviceProviderConfig.contactPersonBilling.sedeCap
+            },
+            Comune: {
+              $: { xmlns: FATTURE_EXTS_NS },
+              _: serviceProviderConfig.contactPersonBilling.sedeComune
+            },
+            Provincia: {
+              $: { xmlns: FATTURE_EXTS_NS },
+              _: serviceProviderConfig.contactPersonBilling.sedeProvincia
+            },
+            Nazione: {
+              $: { xmlns: FATTURE_EXTS_NS },
+              _: serviceProviderConfig.contactPersonBilling.sedeNazione
+            }
           }
-        },
-        Company: {
-          _: serviceProviderConfig.contactPersonBilling.company
-        },
-        EmailAddress: {
-          _: serviceProviderConfig.contactPersonBilling.emailAddress
-        },
-        TelephoneNumber: {
-          _: serviceProviderConfig.contactPersonBilling.telephoneNumber
         }
+      },
+      Company: {
+        _: serviceProviderConfig.contactPersonBilling.company
+      },
+      EmailAddress: {
+        _: serviceProviderConfig.contactPersonBilling.emailAddress
+      },
+      TelephoneNumber: {
+        _: serviceProviderConfig.contactPersonBilling.telephoneNumber
       }
+    }
     : {};
   /* tslint:enable:object-literal-sort-keys */
 };
@@ -1034,11 +1040,11 @@ const assertionValidation = (
                             fromPredicate(
                               AuthnContextClassRef =>
                                 AuthnContextClassRef.textContent?.trim() ===
-                                  SPID_LEVELS.SpidL1 ||
+                                SPID_LEVELS.SpidL1 ||
                                 AuthnContextClassRef.textContent?.trim() ===
-                                  SPID_LEVELS.SpidL2 ||
+                                SPID_LEVELS.SpidL2 ||
                                 AuthnContextClassRef.textContent?.trim() ===
-                                  SPID_LEVELS.SpidL3,
+                                SPID_LEVELS.SpidL3,
                               () =>
                                 new Error("Invalid AuthnContextClassRef value")
                             )
@@ -1052,17 +1058,17 @@ const assertionValidation = (
                                 return requestAuthnContextClassRef ===
                                   SPID_LEVELS.SpidL2
                                   ? AuthnContextClassRef ===
-                                      SPID_LEVELS.SpidL2 ||
-                                      AuthnContextClassRef ===
-                                        SPID_LEVELS.SpidL3
+                                  SPID_LEVELS.SpidL2 ||
+                                  AuthnContextClassRef ===
+                                  SPID_LEVELS.SpidL3
                                   : requestAuthnContextClassRef ===
                                     SPID_LEVELS.SpidL1
-                                  ? AuthnContextClassRef ===
-                                      SPID_LEVELS.SpidL1 ||
+                                    ? AuthnContextClassRef ===
+                                    SPID_LEVELS.SpidL1 ||
                                     AuthnContextClassRef ===
-                                      SPID_LEVELS.SpidL2 ||
+                                    SPID_LEVELS.SpidL2 ||
                                     AuthnContextClassRef === SPID_LEVELS.SpidL3
-                                  : requestAuthnContextClassRef ===
+                                    : requestAuthnContextClassRef ===
                                     AuthnContextClassRef;
                               },
                               () =>
@@ -1118,390 +1124,393 @@ export const getPreValidateResponse = (
   callback
   // tslint:disable-next-line: no-big-function
 ) => {
-  const maybeDoc = getXmlFromSamlResponse(body);
+    const maybeDoc = getXmlFromSamlResponse(body);
 
-  if (isNone(maybeDoc)) {
-    throw new Error("Empty SAML response");
-  }
-  const doc = maybeDoc.value;
+    if (isNone(maybeDoc)) {
+      throw new Error("Empty SAML response");
+    }
+    const doc = maybeDoc.value;
 
-  const responsesCollection = doc.getElementsByTagNameNS(
-    SAML_NAMESPACE.PROTOCOL,
-    "Response"
-  );
+    const responsesCollection = doc.getElementsByTagNameNS(
+      SAML_NAMESPACE.PROTOCOL,
+      "Response"
+    );
 
-  const hasStrictValidation = fromNullable(strictValidationOptions)
-    .chain(_ => getSamlIssuer(doc).mapNullable(issuer => _[issuer]))
-    .getOrElse(false);
+    const hasStrictValidation = fromNullable(strictValidationOptions)
+      .chain(_ => getSamlIssuer(doc).mapNullable(issuer => _[issuer]))
+      .getOrElse(false);
 
-  fromEitherToTaskEither(
-    fromPredicate<Error, HTMLCollectionOf<Element>>(
-      _ => _.length < 2,
-      _ => new Error("SAML Response must have only one Response element")
-    )(responsesCollection)
-      .map(_ => _.item(0))
-      .chain(Response =>
-        fromOption(new Error("Missing Reponse element inside SAML Response"))(
-          fromNullable(Response)
-        )
-      )
-      .chain(Response =>
-        mainAttributeValidation(Response, samlConfig.acceptedClockSkewMs).map(
-          IssueInstant => ({
-            IssueInstant,
-            Response
-          })
-        )
-      )
-      .chain(_ =>
-        NonEmptyString.decode(_.Response.getAttribute("Destination"))
-          .mapLeft(
-            () => new Error("Response must contain a non empty Destination")
+    fromEitherToTaskEither(
+      fromPredicate<Error, HTMLCollectionOf<Element>>(
+        _ => _.length < 2,
+        _ => new Error("SAML Response must have only one Response element")
+      )(responsesCollection)
+        .map(_ => _.item(0))
+        .chain(Response =>
+          fromOption(new Error("Missing Reponse element inside SAML Response"))(
+            fromNullable(Response)
           )
-          .chain(
-            fromPredicate(
-              Destination => Destination === samlConfig.callbackUrl,
-              () =>
-                new Error(
-                  "Destination must be equal to AssertionConsumerServiceURL"
-                )
+        )
+        .chain(Response =>
+          mainAttributeValidation(Response, samlConfig.acceptedClockSkewMs).map(
+            IssueInstant => ({
+              IssueInstant,
+              Response
+            })
+          )
+        )
+        .chain(_ =>
+          NonEmptyString.decode(_.Response.getAttribute("Destination"))
+            .mapLeft(
+              () => new Error("Response must contain a non empty Destination")
             )
-          )
-          .map(() => _)
-      )
-      .chain(_ =>
-        fromOption(new Error("Status element must be present"))(
-          fromNullable(
-            _.Response.getElementsByTagNameNS(
-              SAML_NAMESPACE.PROTOCOL,
-              "Status"
-            ).item(0)
-          )
-        )
-          .mapLeft(
-            () => new Error("Status element must be present into Response")
-          )
-          .chain(
-            fromPredicate(
-              not(isEmptyNode),
-              () => new Error("Status element must be present not empty")
-            )
-          )
-          .chain(Status =>
-            fromOption(new Error("StatusCode element must be present"))(
-              fromNullable(
-                Status.getElementsByTagNameNS(
-                  SAML_NAMESPACE.PROTOCOL,
-                  "StatusCode"
-                ).item(0)
+            .chain(
+              fromPredicate(
+                Destination => Destination === samlConfig.callbackUrl,
+                () =>
+                  new Error(
+                    "Destination must be equal to AssertionConsumerServiceURL"
+                  )
               )
             )
-          )
-          .chain(StatusCode =>
-            fromOption(new Error("StatusCode must contain a non empty Value"))(
-              fromNullable(StatusCode.getAttribute("Value"))
+            .map(() => _)
+        )
+        .chain(_ =>
+          fromOption(new Error("Status element must be present"))(
+            fromNullable(
+              _.Response.getElementsByTagNameNS(
+                SAML_NAMESPACE.PROTOCOL,
+                "Status"
+              ).item(0)
             )
-              .chain(statusCode => {
-                // TODO: Must show an error page to the user (26)
-                return fromPredicate<Error, string>(
-                  Value =>
-                    Value.toLowerCase() ===
-                    "urn:oasis:names:tc:SAML:2.0:status:Success".toLowerCase(),
-                  () =>
-                    new Error(
-                      `Value attribute of StatusCode is invalid: ${statusCode}`
-                    )
-                )(statusCode);
-              })
-              .map(() => _)
           )
-      )
-      .chain(
-        fromPredicate(
-          predicate =>
-            predicate.Response.getElementsByTagNameNS(
-              SAML_NAMESPACE.ASSERTION,
-              "EncryptedAssertion"
-            ).length === 0,
-          _ => new Error("EncryptedAssertion element is forbidden")
+            .mapLeft(
+              () => new Error("Status element must be present into Response")
+            )
+            .chain(
+              fromPredicate(
+                not(isEmptyNode),
+                () => new Error("Status element must be present not empty")
+              )
+            )
+            .chain(Status =>
+              fromOption(new Error("StatusCode element must be present"))(
+                fromNullable(
+                  Status.getElementsByTagNameNS(
+                    SAML_NAMESPACE.PROTOCOL,
+                    "StatusCode"
+                  ).item(0)
+                )
+              )
+            )
+            .chain(StatusCode =>
+              fromOption(new Error("StatusCode must contain a non empty Value"))(
+                fromNullable(StatusCode.getAttribute("Value"))
+              )
+                .chain(statusCode => {
+                  // TODO: Must show an error page to the user (26)
+                  return fromPredicate<Error, string>(
+                    Value =>
+                      Value.toLowerCase() ===
+                      "urn:oasis:names:tc:SAML:2.0:status:Success".toLowerCase(),
+                    () =>
+                      new Error(
+                        `Value attribute of StatusCode is invalid: ${statusCode}`
+                      )
+                  )(statusCode);
+                })
+                .map(() => _)
+            )
         )
-      )
-      .chain(p => notSignedWithHmacPredicate(p.Response).map(_ => p))
-      .chain(
-        fromPredicate(
-          predicate =>
-            predicate.Response.getElementsByTagNameNS(
-              SAML_NAMESPACE.ASSERTION,
-              "Assertion"
-            ).length < 2,
-          _ => new Error("SAML Response must have only one Assertion element")
+        .chain(
+          fromPredicate(
+            predicate =>
+              predicate.Response.getElementsByTagNameNS(
+                SAML_NAMESPACE.ASSERTION,
+                "EncryptedAssertion"
+              ).length === 0,
+            _ => new Error("EncryptedAssertion element is forbidden")
+          )
         )
-      )
-      .chain(_ =>
-        fromOption(new Error("Assertion element must be present"))(
-          fromNullable(
-            _.Response.getElementsByTagNameNS(
-              SAML_NAMESPACE.ASSERTION,
-              "Assertion"
-            ).item(0)
+        .chain(p => notSignedWithHmacPredicate(p.Response).map(_ => p))
+        .chain(
+          fromPredicate(
+            predicate =>
+              predicate.Response.getElementsByTagNameNS(
+                SAML_NAMESPACE.ASSERTION,
+                "Assertion"
+              ).length < 2,
+            _ => new Error("SAML Response must have only one Assertion element")
           )
-        ).map(assertion => ({ ..._, Assertion: assertion }))
-      )
+        )
+        .chain(_ =>
+          fromOption(new Error("Assertion element must be present"))(
+            fromNullable(
+              _.Response.getElementsByTagNameNS(
+                SAML_NAMESPACE.ASSERTION,
+                "Assertion"
+              ).item(0)
+            )
+          ).map(assertion => ({ ..._, Assertion: assertion }))
+        )
+        .chain(_ =>
+          NonEmptyString.decode(_.Response.getAttribute("InResponseTo"))
+            .mapLeft(
+              () => new Error("InResponseTo must contain a non empty string")
+            )
+            .map(inResponseTo => ({ ..._, InResponseTo: inResponseTo }))
+        )
+        .chain(_ =>
+          mainAttributeValidation(
+            _.Assertion,
+            samlConfig.acceptedClockSkewMs
+          ).map(IssueInstant => ({
+            AssertionIssueInstant: IssueInstant,
+            ..._
+          }))
+        )
+    )
       .chain(_ =>
-        NonEmptyString.decode(_.Response.getAttribute("InResponseTo"))
-          .mapLeft(
-            () => new Error("InResponseTo must contain a non empty string")
-          )
-          .map(inResponseTo => ({ ..._, InResponseTo: inResponseTo }))
-      )
-      .chain(_ =>
-        mainAttributeValidation(
-          _.Assertion,
-          samlConfig.acceptedClockSkewMs
-        ).map(IssueInstant => ({
-          AssertionIssueInstant: IssueInstant,
-          ..._
-        }))
-      )
-  )
-    .chain(_ =>
-      extendedCacheProvider
-        .get(_.InResponseTo)
-        .map(SAMLRequestCache => ({ ..._, SAMLRequestCache }))
-        .map(
-          __ => (
-            doneCb &&
+        extendedCacheProvider
+          .get(_.InResponseTo)
+          .map(SAMLRequestCache => ({ ..._, SAMLRequestCache }))
+          .map(
+            __ => (
+              doneCb &&
               optionTryCatch(() =>
                 doneCb(
                   __.SAMLRequestCache.RequestXML,
                   new XMLSerializer().serializeToString(doc)
                 )
               ),
-            __
+              __
+            )
           )
-        )
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        fromOption(
-          new Error("An error occurs parsing the cached SAML Request")
-        )(
-          optionTryCatch(() =>
-            new DOMParser().parseFromString(_.SAMLRequestCache.RequestXML)
-          )
-        )
-      ).map(Request => ({ ..._, Request }))
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        fromOption(new Error("Missing AuthnRequest into Cached Request"))(
-          fromNullable(
-            _.Request.getElementsByTagNameNS(
-              SAML_NAMESPACE.PROTOCOL,
-              "AuthnRequest"
-            ).item(0)
-          )
-        )
       )
-        .map(RequestAuthnRequest => ({ ..._, RequestAuthnRequest }))
-        .chain(__ =>
-          fromEitherToTaskEither(
-            UTCISODateFromString.decode(
-              __.RequestAuthnRequest.getAttribute("IssueInstant")
-            ).mapLeft(
-              () =>
-                new Error(
-                  "IssueInstant into the Request must be a valid UTC string"
-                )
-            )
-          ).map(RequestIssueInstant => ({ ...__, RequestIssueInstant }))
-        )
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        fromPredicate<Error, Date>(
-          _1 => _1.getTime() <= _.IssueInstant.getTime(),
-          () =>
-            new Error("Request IssueInstant must after Request IssueInstant")
-        )(_.RequestIssueInstant)
-      ).map(() => _)
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        fromPredicate<Error, Date>(
-          _1 => _1.getTime() <= _.AssertionIssueInstant.getTime(),
-          () =>
-            new Error("Assertion IssueInstant must after Request IssueInstant")
-        )(_.RequestIssueInstant)
-      ).map(() => _)
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        fromOption(
-          new Error("Missing AuthnContextClassRef inside cached SAML Response")
-        )(
-          fromNullable(
-            _.RequestAuthnRequest.getElementsByTagNameNS(
-              SAML_NAMESPACE.ASSERTION,
-              "AuthnContextClassRef"
-            ).item(0)
-          )
-        )
-          .chain(
-            fromPredicate(
-              not(isEmptyNode),
-              () => new Error("Subject element must be not empty")
+      .chain(_ =>
+        fromEitherToTaskEither(
+          fromOption(
+            new Error("An error occurs parsing the cached SAML Request")
+          )(
+            optionTryCatch(() =>
+              new DOMParser().parseFromString(_.SAMLRequestCache.RequestXML)
             )
           )
-          .chain(RequestAuthnContextClassRef =>
-            NonEmptyString.decode(
-              RequestAuthnContextClassRef.textContent?.trim()
-            ).mapLeft(
-              () =>
-                new Error(
-                  "AuthnContextClassRef inside cached Request must be a non empty string"
-                )
-            )
-          )
-          .chain(
-            fromPredicate(
-              reqAuthnContextClassRef =>
-                reqAuthnContextClassRef === SPID_LEVELS.SpidL1 ||
-                reqAuthnContextClassRef === SPID_LEVELS.SpidL2 ||
-                reqAuthnContextClassRef === SPID_LEVELS.SpidL3,
-              () => new Error("Unexpected Request authnContextClassRef value")
-            )
-          )
-          .map(rACCR => ({
-            ..._,
-            RequestAuthnContextClassRef: rACCR
-          }))
+        ).map(Request => ({ ..._, Request }))
       )
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        assertionValidation(
-          _.Assertion,
-          samlConfig,
-          _.InResponseTo,
-          _.RequestAuthnContextClassRef
-        )
-      )
-        .chain(Attributes => {
-          if (!hasStrictValidation) {
-            // Skip Attribute validation if IDP has non-strict validation option
-            return fromEitherToTaskEither(
-              right<Error, HTMLCollectionOf<Element>>(Attributes)
-            );
-          }
-          const missingAttributes = difference(setoidString)(
-            // tslint:disable-next-line: no-any
-            (samlConfig as any).attributes?.attributes?.attributes || [
-              "Request attributes must be defined"
-            ],
-            Array.from(Attributes).reduce((prev, attr) => {
-              const attribute = attr.getAttribute("Name");
-              if (attribute) {
-                return [...prev, attribute];
-              }
-              return prev;
-            }, new Array<string>())
-          );
-          return fromEitherToTaskEither(
-            fromPredicate<Error, HTMLCollectionOf<Element>>(
-              () => missingAttributes.length === 0,
-              () =>
-                new Error(
-                  `Missing required Attributes: ${missingAttributes.toString()}`
-                )
-            )(Attributes)
-          );
-        })
-        .map(() => _)
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        validateIssuer(_.Response, _.SAMLRequestCache.idpIssuer).chain(Issuer =>
-          fromOption("Format missing")(
-            fromNullable(Issuer.getAttribute("Format"))
-          ).fold(
-            () => right(_),
-            _1 =>
-              fromPredicate(
-                FormatValue => !FormatValue || FormatValue === ISSUER_FORMAT,
-                () => new Error("Format attribute of Issuer element is invalid")
-              )(_1)
+      .chain(_ =>
+        fromEitherToTaskEither(
+          fromOption(new Error("Missing AuthnRequest into Cached Request"))(
+            fromNullable(
+              _.Request.getElementsByTagNameNS(
+                SAML_NAMESPACE.PROTOCOL,
+                "AuthnRequest"
+              ).item(0)
+            )
           )
         )
-      ).map(() => _)
-    )
-    .chain(_ =>
-      fromEitherToTaskEither(
-        validateIssuer(_.Assertion, _.SAMLRequestCache.idpIssuer).chain(
-          Issuer =>
-            NonEmptyString.decode(Issuer.getAttribute("Format"))
-              .mapLeft(
+          .map(RequestAuthnRequest => ({ ..._, RequestAuthnRequest }))
+          .chain(__ =>
+            fromEitherToTaskEither(
+              UTCISODateFromString.decode(
+                __.RequestAuthnRequest.getAttribute("IssueInstant")
+              ).mapLeft(
                 () =>
                   new Error(
-                    "Format attribute of Issuer element must be a non empty string into Assertion"
+                    "IssueInstant into the Request must be a valid UTC string"
                   )
               )
-              .chain(
-                fromPredicate(
-                  Format => Format === ISSUER_FORMAT,
-                  () =>
-                    new Error("Format attribute of Issuer element is invalid")
-                )
+            ).map(RequestIssueInstant => ({ ...__, RequestIssueInstant }))
+          )
+      )
+      .chain(_ =>
+        fromEitherToTaskEither(
+          fromPredicate<Error, Date>(
+            _1 => _1.getTime() <= _.IssueInstant.getTime(),
+            () =>
+              new Error("Request IssueInstant must after Request IssueInstant")
+          )(_.RequestIssueInstant)
+        ).map(() => _)
+      )
+      .chain(_ =>
+        fromEitherToTaskEither(
+          fromPredicate<Error, Date>(
+            _1 => _1.getTime() <= _.AssertionIssueInstant.getTime(),
+            () =>
+              new Error("Assertion IssueInstant must after Request IssueInstant")
+          )(_.RequestIssueInstant)
+        ).map(() => _)
+      )
+      .chain(_ =>
+        fromEitherToTaskEither(
+          fromOption(
+            new Error("Missing AuthnContextClassRef inside cached SAML Response")
+          )(
+            fromNullable(
+              _.RequestAuthnRequest.getElementsByTagNameNS(
+                SAML_NAMESPACE.ASSERTION,
+                "AuthnContextClassRef"
+              ).item(0)
+            )
+          )
+            .chain(
+              fromPredicate(
+                not(isEmptyNode),
+                () => new Error("Subject element must be not empty")
               )
-              .fold(
-                err =>
-                  // Skip Issuer Format validation if IDP has non-strict validation option
-                  !hasStrictValidation ? right(_) : left(err),
-                _1 => right(_)
+            )
+            .chain(RequestAuthnContextClassRef =>
+              NonEmptyString.decode(
+                RequestAuthnContextClassRef.textContent?.trim()
+              ).mapLeft(
+                () =>
+                  new Error(
+                    "AuthnContextClassRef inside cached Request must be a non empty string"
+                  )
               )
+            )
+            .chain(
+              fromPredicate(
+                reqAuthnContextClassRef =>
+                  reqAuthnContextClassRef === SPID_LEVELS.SpidL1 ||
+                  reqAuthnContextClassRef === SPID_LEVELS.SpidL2 ||
+                  reqAuthnContextClassRef === SPID_LEVELS.SpidL3,
+                () => new Error("Unexpected Request authnContextClassRef value")
+              )
+            )
+            .map(rACCR => ({
+              ..._,
+              RequestAuthnContextClassRef: rACCR
+            }))
         )
-      ).map(() => _)
-    )
-    .bimap(
-      error => {
-        if (eventHandler) {
-          eventHandler({
-            data: {
-              message: error.message
-            },
-            name: "spid.error.generic",
-            type: "ERROR"
-          });
+      )
+      .chain(_ =>
+        fromEitherToTaskEither(
+          assertionValidation(
+            _.Assertion,
+            samlConfig,
+            _.InResponseTo,
+            _.RequestAuthnContextClassRef
+          )
+        )
+          .chain(Attributes => {
+            if (!hasStrictValidation) {
+              // Skip Attribute validation if IDP has non-strict validation option
+              return fromEitherToTaskEither(
+                right<Error, HTMLCollectionOf<Element>>(Attributes)
+              );
+            }
+            const missingAttributes = difference(setoidString)(
+              // tslint:disable-next-line: no-any
+              (samlConfig as any).attributes?.attributes?.attributes || [
+                "Request attributes must be defined"
+              ],
+              Array.from(Attributes).reduce((prev, attr) => {
+                const attribute = attr.getAttribute("Name");
+                if (attribute) {
+                  return [...prev, attribute];
+                }
+                return prev;
+              }, new Array<string>())
+            );
+            return fromEitherToTaskEither(
+              fromPredicate<Error, HTMLCollectionOf<Element>>(
+                () => missingAttributes.length === 0,
+                () =>
+                  new Error(
+                    `Missing required Attributes: ${missingAttributes.toString()}`
+                  )
+              )(Attributes)
+            );
+          })
+          .map(() => _)
+      )
+      .chain(_ =>
+        fromEitherToTaskEither(
+          validateIssuer(_.Response, _.SAMLRequestCache.idpIssuer).chain(Issuer =>
+            // @ts-ignore
+            fromOption("Format missing")(
+              fromNullable(Issuer.getAttribute("Format"))
+            ).fold(
+              () => right(_),
+              _1 =>
+                // @ts-ignore
+                fromPredicate(
+                  FormatValue => !FormatValue || FormatValue === ISSUER_FORMAT,
+                  () => new Error("Format attribute of Issuer element is invalid")
+                )(_1)
+            )
+          )
+        ).map(() => _)
+      )
+      .chain(_ =>
+        fromEitherToTaskEither(
+          validateIssuer(_.Assertion, _.SAMLRequestCache.idpIssuer).chain(
+            Issuer =>
+              // @ts-ignore
+              NonEmptyString.decode(Issuer.getAttribute("Format"))
+                .mapLeft(
+                  () =>
+                    new Error(
+                      "Format attribute of Issuer element must be a non empty string into Assertion"
+                    )
+                )
+                .chain(
+                  fromPredicate(
+                    Format => Format === ISSUER_FORMAT,
+                    () =>
+                      new Error("Format attribute of Issuer element is invalid")
+                  )
+                )
+                .fold(
+                  err =>
+                    // Skip Issuer Format validation if IDP has non-strict validation option
+                    !hasStrictValidation ? right(_) : left(err),
+                  _1 => right(_)
+                )
+          )
+        ).map(() => _)
+      )
+      .bimap(
+        error => {
+          if (eventHandler) {
+            eventHandler({
+              data: {
+                message: error.message
+              },
+              name: "spid.error.generic",
+              type: "ERROR"
+            });
+          }
+          return callback(error);
+        },
+        _ => {
+          // Number of the Response signature.
+          // Calculated as number of the Signature elements inside the document minus number of the Signature element of the Assertion.
+          const signatureOfResponseCount =
+            _.Response.getElementsByTagNameNS(SAML_NAMESPACE.XMLDSIG, "Signature")
+              .length -
+            _.Assertion.getElementsByTagNameNS(
+              SAML_NAMESPACE.XMLDSIG,
+              "Signature"
+            ).length;
+          // For security reasons it is preferable that the Response be signed.
+          // According to the technical rules of SPID, the signature of the Response is optional @ref https://docs.italia.it/italia/spid/spid-regole-tecniche/it/stabile/single-sign-on.html#response.
+          // Here we collect data when an IDP sends an unsigned Response.
+          // If all IDPs sign it, we can safely request it as mandatory @ref https://www.pivotaltracker.com/story/show/174710289.
+          if (eventHandler && signatureOfResponseCount === 0) {
+            eventHandler({
+              data: {
+                idpIssuer: _.SAMLRequestCache.idpIssuer,
+                message: "Missing Request signature"
+              },
+              name: "spid.error.signature",
+              type: "INFO"
+            });
+          }
+          return callback(null, true, _.InResponseTo);
         }
-        return callback(error);
-      },
-      _ => {
-        // Number of the Response signature.
-        // Calculated as number of the Signature elements inside the document minus number of the Signature element of the Assertion.
-        const signatureOfResponseCount =
-          _.Response.getElementsByTagNameNS(SAML_NAMESPACE.XMLDSIG, "Signature")
-            .length -
-          _.Assertion.getElementsByTagNameNS(
-            SAML_NAMESPACE.XMLDSIG,
-            "Signature"
-          ).length;
-        // For security reasons it is preferable that the Response be signed.
-        // According to the technical rules of SPID, the signature of the Response is optional @ref https://docs.italia.it/italia/spid/spid-regole-tecniche/it/stabile/single-sign-on.html#response.
-        // Here we collect data when an IDP sends an unsigned Response.
-        // If all IDPs sign it, we can safely request it as mandatory @ref https://www.pivotaltracker.com/story/show/174710289.
-        if (eventHandler && signatureOfResponseCount === 0) {
-          eventHandler({
-            data: {
-              idpIssuer: _.SAMLRequestCache.idpIssuer,
-              message: "Missing Request signature"
-            },
-            name: "spid.error.signature",
-            type: "INFO"
-          });
-        }
-        return callback(null, true, _.InResponseTo);
-      }
-    )
-    .run()
-    .catch(callback);
-};
+      )
+      .run()
+      .catch(callback);
+  };

@@ -88,7 +88,7 @@ export class SpidStrategy extends SamlStrategy {
         this.extendedRedisCacheProvider,
         this.tamperAuthorizeRequest,
         this.preValidateResponse,
-        (...args) => (this.doneCb ? this.doneCb(req.ip, ...args) : undefined)
+        (...args) => (this.doneCb ? this.doneCb(req.ip ?? null, ...args) : undefined)
       );
       // we clone the original strategy to avoid race conditions
       // see https://github.com/bergie/passport-saml/pull/426/files
@@ -167,12 +167,12 @@ export class SpidStrategy extends SamlStrategy {
 
       return this.tamperMetadata
         ? // Tamper the generated XML for service provider metadata
-          this.tamperMetadata(originalXml)
-            .fold(
-              e => callback(e),
-              tamperedXml => callback(null, tamperedXml)
-            )
-            .run()
+        this.tamperMetadata(originalXml)
+          .fold(
+            e => callback(e),
+            tamperedXml => callback(null, tamperedXml)
+          )
+          .run()
         : callback(null, originalXml);
     });
   }
